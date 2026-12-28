@@ -7,6 +7,7 @@
 #include "sensor_probe.h"
 #include "aht21_probe.h"
 #include "mic_probe.h"
+#include <stdio.h>
 
 volatile uint32_t g_led_count = 0;
 volatile uint32_t g_health_count = 0;
@@ -95,6 +96,31 @@ static void ButtonTask(void *)
         vTaskDelay(1);
     }
 }
+
+static void TelemetryTask(void *)
+{
+    __HAL_RCC_GPIOA_CLK_ENABLE();
+    __HAL_RCC_USART1_CLK_ENABLE();
+    GPIO_InitTypeDef tx = {};
+    tx.Pin = GPIO_PIN_9;
+    tx.Mode = GPIO_MODE_AF_PP;
+    tx.Alternate = GPIO_AF7_USART1;
+    HAL_GPIO_Init(GPIOA, &tx);
+    static UART_HandleTypeDef uart = {};
+    uart.Instance = USART1;
+    uart.Init.BaudRate = 115200;
+    uart.Init.Mode = UART_MODE_TX;
+    HAL_UART_Init(&uart);
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(2000));
+        if (!g_aht_sample_valid) continue;
+        char line[96];
+        const int n = snprintf(line, sizeof(line), "%ld,%lu,%lu,%lu\n",
+            (long)g_aht_temperature_centi_c, (unsigned long)g_aht_humidity_centi_pct,
+            (unsigned long)g_ap3216c_als_raw, (unsigned long)g_ap3216c_ps_raw);
+        HAL_UART_Transmit(&uart, (uint8_t *)line, n, 100);
+    }
+}
 int main(void)
 {
     HAL_Init();
@@ -138,6 +164,11 @@ int main(void)
 
         if (xTaskCreate(ButtonTask, "Button", 192, nullptr, 1, nullptr) != pdPASS) {
         g_boot_error = 10;
+        for (;;) {}
+    }
+
+        if (xTaskCreate(TelemetryTask, "Telemetry", 384, nullptr, 1, nullptr) != pdPASS) {
+        g_boot_error = 11;
         for (;;) {}
     }
     vTaskStartScheduler();
