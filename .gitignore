@@ -16,3 +16,6 @@ Thumbs.db
 platformio.local.ini
 include/wifi_config.h
 server/clips/
+server/data/
+server/model.joblib
+server/baby.db

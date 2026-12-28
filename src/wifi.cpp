@@ -3,6 +3,7 @@
 // (itself based on the RT-Thread rw007 driver).
 #include "wifi.h"
 #include "wifi_config.h"
+#include "net.h"
 #include "stm32f4xx_hal.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -12,8 +13,10 @@ volatile uint32_t g_wifi_ready = 0, g_wifi_join = 0, g_wifi_event = 0;
 volatile int32_t g_wifi_result = -99;
 volatile uint32_t g_wifi_packets = 0, g_wifi_errors = 0;
 
-enum { TYPE_CMD = 4, TYPE_RESP = 5, TYPE_EVENT = 6 };
-enum { CMD_INIT = 0, CMD_JOIN = 7 };
+enum { TYPE_ETH = 1, TYPE_CMD = 4, TYPE_RESP = 5, TYPE_EVENT = 6 };
+enum { CMD_INIT = 0, CMD_MAC = 2, CMD_JOIN = 7 };
+static uint8_t s_mac[6];
+static bool s_have_mac = false;
 
 static SPI_HandleTypeDef s_spi = {};
 static uint8_t s_tx[1536], s_rx[1536];
@@ -85,7 +88,14 @@ static void HandlePacket(int got)
     if (got < 12) return;
     ++g_wifi_packets;
     const uint32_t type = Get32(&s_rx[4]);
-    if (type == TYPE_EVENT) {
+    if (type == TYPE_ETH) {
+        const uint32_t len = Get32(&s_rx[0]);
+        if (s_have_mac && len >= 14 && len <= 1514 && len + 8 <= (uint32_t)got)
+            Net_Input(&s_rx[8], (uint16_t)len);
+    } else if (type == TYPE_RESP && got >= 26 && Get32(&s_rx[8]) == CMD_MAC) {
+        memcpy(s_mac, &s_rx[20], 6);
+        s_have_mac = true;
+    } else if (type == TYPE_EVENT) {
         const uint32_t event = Get32(&s_rx[8]);
         if (event >= 1 && event <= 3) {
             g_wifi_event = event;
@@ -175,6 +185,15 @@ void WifiTask(void *)
     Command(CMD_INIT, nullptr, 0);
     vTaskDelay(pdMS_TO_TICKS(500));
 
+    while (!s_have_mac) {               // the network stack needs the MAC
+        Command(CMD_MAC, nullptr, 0);
+        for (int i = 0; i < 10 && !s_have_mac; ++i) {
+            vTaskDelay(pdMS_TO_TICKS(100));
+            HandlePacket(Transfer(nullptr, 0, 0));
+        }
+    }
+    Net_Start(s_mac);
+
     // WPA2-AES: RT-Thread's value first, then the one the Rust driver uses.
     const uint32_t security[2] = {0x00400004, 3};
     for (uint32_t attempt = 0;; ++attempt) {
@@ -184,10 +203,16 @@ void WifiTask(void *)
             vTaskDelay(pdMS_TO_TICKS(100));
             HandlePacket(Transfer(nullptr, 0, 0));
         }
-        while (g_wifi_join == 1) {       // stay connected, watch for loss
-            vTaskDelay(pdMS_TO_TICKS(100));
-            HandlePacket(Transfer(nullptr, 0, 0));
+        if (g_wifi_join == 1) Net_Link(true);
+        while (g_wifi_join == 1) {       // move packets until the link drops
+            Net_Poll();
+            const uint8_t *frame = nullptr;
+            const uint16_t len = Net_NextFrame(&frame);
+            HandlePacket(Transfer(frame, len, len ? TYPE_ETH : 0));
+            if (len) Net_FrameSent();
+            vTaskDelay(pdMS_TO_TICKS(10));
         }
+        Net_Link(false);
         g_wifi_join = 2;
         vTaskDelay(pdMS_TO_TICKS(3000));
     }

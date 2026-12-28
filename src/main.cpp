@@ -173,7 +173,7 @@ int main(void)
         g_boot_error = 11;
         for (;;) {}
     }
-    if (xTaskCreate(WifiTask, "WiFi", 512, nullptr, 1, nullptr) != pdPASS) {
+    if (xTaskCreate(WifiTask, "WiFi", 1024, nullptr, 1, nullptr) != pdPASS) {
         g_boot_error = 12;
         for (;;) {}
     }

@@ -1,0 +1,14 @@
+#pragma once
+#include <stdint.h>
+
+// Watch these in the ST-LINK debugger.
+extern volatile uint8_t  g_ip[4];        // board address from DHCP
+extern volatile uint32_t g_http_status;  // last server reply, 200 = OK
+extern volatile uint32_t g_http_ok;      // readings accepted so far
+
+void Net_Start(const uint8_t mac[6]);
+void Net_Link(bool up);
+void Net_Input(const uint8_t *frame, uint16_t len);
+void Net_Poll();
+uint16_t Net_NextFrame(const uint8_t **frame);  // 0 = nothing to send
+void Net_FrameSent();
