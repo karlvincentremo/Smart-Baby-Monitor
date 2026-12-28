@@ -1,5 +1,4 @@
-// BCA182 Lab 4, Stage 2: FreeRTOS + STM32Cube HAL hardware smoke test.
-// This is NOT yet an Edge AI product. No sensors or ML inference yet.
+// BCA182 Project 1: Smart Baby Monitoring System (FreeRTOS + STM32Cube HAL).
 #include <stdint.h>
 #include "stm32f4xx_hal.h"
 #include "FreeRTOS.h"
@@ -22,7 +21,7 @@ static TaskHandle_t g_led_handle = nullptr;
 
 static void LEDTask(void *)
 {
-        __HAL_RCC_GPIOB_CLK_ENABLE();
+    __HAL_RCC_GPIOB_CLK_ENABLE();
     GPIO_InitTypeDef buz = {};
     buz.Pin = GPIO_PIN_0;
     buz.Mode = GPIO_MODE_OUTPUT_PP;
@@ -76,6 +75,7 @@ extern "C" void vApplicationMallocFailedHook(void)
     g_boot_error = 6;
     for (;;) {}
 }
+
 static void ButtonTask(void *)
 {
     const int32_t LIMIT = 3300;    // 33.00 C
@@ -123,6 +123,10 @@ static void TelemetryTask(void *)
 }
 
 volatile uint32_t g_wifi_ready = 0;   // 1 = module ready, 2 = no reply
+volatile uint32_t g_wifi_spi = 0;     // 1 = valid reply, 2 = bad reply
+volatile uint32_t g_wifi_tries = 0;
+volatile uint32_t g_wifi_hal = 9;     // 0 = SPI transfer OK
+volatile uint8_t g_wifi_rx[16] = {};  // last reply from the module
 
 static void WifiTask(void *)
 {
@@ -154,10 +158,52 @@ static void WifiTask(void *)
             g_wifi_ready = 1;
             break;
         }
+
         vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    if (g_wifi_ready == 1) {
+        vTaskDelay(pdMS_TO_TICKS(1000));   // give the module time to boot
+        __HAL_RCC_GPIOC_CLK_ENABLE();
+        __HAL_RCC_SPI2_CLK_ENABLE();
+        g.Mode = GPIO_MODE_AF_PP;
+        g.Pull = GPIO_NOPULL;
+        g.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
+        g.Alternate = GPIO_AF5_SPI2;
+        g.Pin = GPIO_PIN_13;                // SCK
+        HAL_GPIO_Init(GPIOB, &g);
+        g.Pin = GPIO_PIN_2 | GPIO_PIN_3;    // MISO, MOSI
+        HAL_GPIO_Init(GPIOC, &g);
+
+        static SPI_HandleTypeDef spi = {};
+        spi.Instance = SPI2;
+        spi.Init.Mode = SPI_MODE_MASTER;
+        spi.Init.NSS = SPI_NSS_SOFT;
+        spi.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_8;
+        HAL_SPI_Init(&spi);
+
+        uint8_t tx[16] = {0x00,0x11,0,0, 0x01,0,0,0,
+                          0x01,0x23,0x45,0x67, 0x89,0xAB,0xCD,0xEF};
+        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_10, GPIO_PIN_SET);
+        vTaskDelay(pdMS_TO_TICKS(10));
+
+        for (int attempt = 1; attempt <= 10 && g_wifi_spi != 1; ++attempt) {
+            uint8_t rx[16] = {};
+            HAL_GPIO_WritePin(GPIOF, GPIO_PIN_10, GPIO_PIN_RESET);
+            vTaskDelay(pdMS_TO_TICKS(3));
+            g_wifi_hal = HAL_SPI_TransmitReceive(&spi, tx, rx, 16, 1000);
+            HAL_GPIO_WritePin(GPIOF, GPIO_PIN_10, GPIO_PIN_SET);
+
+            for (int i = 0; i < 16; ++i) g_wifi_rx[i] = rx[i];
+            const bool ok = (rx[1] >> 4) == 3 && rx[8] == 0xFE && rx[9] == 0xDC &&
+                            rx[10] == 0xBA && rx[11] == 0x98;
+            g_wifi_tries = attempt;
+            g_wifi_spi = ok ? 1 : 2;
+            vTaskDelay(pdMS_TO_TICKS(500));
+        }
     }
     vTaskDelete(nullptr);
 }
+
 int main(void)
 {
     HAL_Init();
@@ -199,16 +245,16 @@ int main(void)
         for (;;) {}
     }
 
-        if (xTaskCreate(ButtonTask, "Button", 192, nullptr, 1, nullptr) != pdPASS) {
+    if (xTaskCreate(ButtonTask, "Button", 192, nullptr, 1, nullptr) != pdPASS) {
         g_boot_error = 10;
         for (;;) {}
     }
 
-        if (xTaskCreate(TelemetryTask, "Telemetry", 384, nullptr, 1, nullptr) != pdPASS) {
+    if (xTaskCreate(TelemetryTask, "Telemetry", 384, nullptr, 1, nullptr) != pdPASS) {
         g_boot_error = 11;
         for (;;) {}
     }
-        if (xTaskCreate(WifiTask, "WiFi", 192, nullptr, 1, nullptr) != pdPASS) {
+    if (xTaskCreate(WifiTask, "WiFi", 512, nullptr, 1, nullptr) != pdPASS) {
         g_boot_error = 12;
         for (;;) {}
     }
