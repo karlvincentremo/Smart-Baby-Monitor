@@ -113,11 +113,38 @@ extern "C" void DMA1_Stream2_IRQHandler(void)
     if (__HAL_DMA_GET_FLAG(&s_rx, DMA_FLAG_TCIF2_6)) ++g_mic_blocks;
     HAL_DMA_IRQHandler(&s_rx);
 }
-
+volatile uint32_t g_probe_pc11 = 9, g_probe_pb4 = 9;
+// 0 = not driven, 1 = toggling, 2 = held low, 3 = held high
+static uint32_t Probe(GPIO_TypeDef *port, uint32_t pin)
+{
+    uint32_t high[2] = {0, 0};
+    for (int p = 0; p < 2; ++p) {
+        GPIO_InitTypeDef g = {};
+        g.Pin = pin;
+        g.Mode = GPIO_MODE_INPUT;
+        g.Pull = p ? GPIO_PULLUP : GPIO_PULLDOWN;
+        HAL_GPIO_Init(port, &g);
+        vTaskDelay(pdMS_TO_TICKS(10));
+        for (int i = 0; i < 20000; ++i)
+            if (HAL_GPIO_ReadPin(port, pin) == GPIO_PIN_SET) ++high[p];
+    }
+    if (high[0] == 0 && high[1] == 20000) return 0;
+    if (high[0] == 0 && high[1] == 0) return 2;
+    if (high[0] == 20000 && high[1] == 20000) return 3;
+    return 1;
+}
 void MicTask(void *)
 {
     while (!g_mic_codec_ok && !g_mic_error) vTaskDelay(pdMS_TO_TICKS(50));
     if (!g_mic_error) g_mic_error = StartI2S();
+        vTaskDelay(pdMS_TO_TICKS(500));
+    g_probe_pc11 = Probe(GPIOC, GPIO_PIN_11);
+    g_probe_pb4 = Probe(GPIOB, GPIO_PIN_4);
+#if MIC_SD_USE_PB4
+    Pin(GPIOB, GPIO_PIN_4, GPIO_AF7_I2S3ext);
+#else
+    Pin(GPIOC, GPIO_PIN_11, GPIO_AF5_I2S3ext);
+#endif
     for (;;) {
         uint32_t peak[2] = {0, 0};
         for (int i = 0; i < 1024; ++i) {
