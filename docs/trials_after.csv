@@ -1,0 +1,11 @@
+trial,clip,started,detected,seconds_to_server_event
+1,crying_baby_1-22694-B-20.wav,21:39:46,yes,10
+2,crying_baby_3-151081-A-20.wav,21:41:11,yes,36
+3,crying_baby_1-60997-B-20.wav,21:43:02,yes,18
+4,crying_baby_2-66637-A-20.wav,21:44:35,yes,56
+5,crying_baby_5-198411-D-20.wav,21:46:46,no,
+6,crying_baby_2-107351-B-20.wav,21:49:02,yes,19
+7,crying_baby_3-151080-A-20.wav,21:50:36,yes,23
+8,crying_baby_5-198411-A-20.wav,21:52:14,no,
+9,crying_baby_3-151081-B-20.wav,21:54:30,no,
+10,crying_baby_5-198411-G-20.wav,21:56:46,no,
