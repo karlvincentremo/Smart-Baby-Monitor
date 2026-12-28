@@ -7,6 +7,7 @@
 #include "aht21_probe.h"
 #include "mic_probe.h"
 #include "wifi.h"
+#include "net.h"
 #include <stdio.h>
 
 volatile uint32_t g_led_count = 0;
@@ -87,12 +88,20 @@ static void ButtonTask(void *)
     key.Pull = GPIO_PULLUP;
     HAL_GPIO_Init(GPIOC, &key);
     bool muted = false;
+    uint32_t mute_tick = 0;
     for (;;) {
         const bool hot = g_aht_sample_count > 0 &&
                          g_aht_temperature_centi_c >= LIMIT;
         if (!hot) muted = false;
-        if (HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_5) == GPIO_PIN_RESET) muted = true;
-        if (hot && !muted)
+        const uint32_t now = HAL_GetTick();
+        if (HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_5) == GPIO_PIN_RESET) {
+            muted = true;          // temperature alarm
+            mute_tick = now;       // cry alarm: silent for 30 s
+        }
+        if (mute_tick && now - mute_tick < 30000) g_cry_tick = 0;
+        const bool cry = g_cry_tick && now - g_cry_tick < 10000;
+        // cry = beeping, temperature = continuous tone
+        if ((cry && (now / 200) % 2 == 0) || (hot && !muted))
             HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_0);
         vTaskDelay(1);
     }

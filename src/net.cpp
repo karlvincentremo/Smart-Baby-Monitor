@@ -14,10 +14,20 @@
 #include "lwip/sys.h"
 #include "netif/ethernet.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 volatile uint8_t g_ip[4] = {};
 volatile uint32_t g_http_status = 0, g_http_ok = 0;
+volatile uint32_t g_cry_tick = 0;
+
+#define LOUD_PEAK     400      // raw mic level that starts recording; tune in your room
+#define LISTEN_MS     6000     // keep recording this long after the last loud sound
+#define CRY_NEED      2        // same as NEED in server.py
+#define CRY_ALARM_MS  10000    // same as the alarm time in main.cpp
+
+static char s_reply[320];      // server reply; headers and body can arrive separately
+static uint32_t s_reply_len = 0;
 
 extern "C" u32_t sys_now(void) { return HAL_GetTick(); }
 extern "C" uint32_t bm_rand(void)
@@ -130,22 +140,31 @@ static err_t Close(struct tcp_pcb *pcb)
 
 static void OnError(void *, err_t) { Finish(); }
 
+static void HandleReply()
+{
+    s_reply[s_reply_len] = 0;
+    unsigned status = 0;
+    if (sscanf(s_reply, "HTTP/%*s %u", &status) != 1) return;
+    g_http_status = status;
+    if (status != 200) return;
+    if (!s_is_audio) { ++g_http_ok; return; }
+    ++g_clips_sent;
+    const char *c = strstr(s_reply, "\"consecutive\": ");
+    if (c && atoi(c + 15) >= CRY_NEED) g_cry_tick = HAL_GetTick();
+}
+
+// The server closes the connection after its reply.
 static err_t OnReply(void *, struct tcp_pcb *pcb, struct pbuf *p, err_t)
 {
-    if (!p) return Close(pcb);
-    char head[13] = {};
-    pbuf_copy_partial(p, head, 12, 0);     // "HTTP/1.0 200"
-    unsigned status = 0;
-    if (sscanf(head, "HTTP/%*s %u", &status) == 1) {
-        g_http_status = status;
-        if (status == 200) {
-            if (s_is_audio) ++g_clips_sent;
-            else ++g_http_ok;
-        }
+    if (!p) {
+        HandleReply();
+        return Close(pcb);
     }
+    s_reply_len += pbuf_copy_partial(p, s_reply + s_reply_len,
+                                     sizeof(s_reply) - 1 - s_reply_len, 0);
     tcp_recved(pcb, p->tot_len);
     pbuf_free(p);
-    return Close(pcb);
+    return ERR_OK;
 }
 
 // Queues as much of the body as TCP has room for.
@@ -190,6 +209,7 @@ static void Post(const char *path, const char *type, const void *body, uint32_t 
     s_body = static_cast<const uint8_t *>(body);
     s_body_len = len;
     s_body_sent = 0;
+    s_reply_len = 0;
     s_is_audio = audio;
     s_started = HAL_GetTick();
     tcp_recv(s_pcb, OnReply);
@@ -211,7 +231,7 @@ static void SendReading()
     Post("/readings", "application/json", s_json, (uint32_t)n, false);
 }
 
-// DOWN button (PC1): hold it to record and send 1 s clips.
+// DOWN button (PC1): hold it to record even when the room is quiet.
 static bool DownPressed()
 {
     static bool ready = false;
@@ -235,7 +255,12 @@ void Net_Poll()
     for (int i = 0; i < 4; ++i) g_ip[i] = (uint8_t)(ip >> (8 * i));
 
     const uint32_t now = HAL_GetTick();
-    if (DownPressed()) Mic_StartClip();
+    static uint32_t loud = 0;
+    if (g_mic_peak_left > LOUD_PEAK) loud = now;
+    // Do not record our own cry alarm. UP (mute) clears g_cry_tick.
+    const bool alarming = g_cry_tick && now - g_cry_tick < CRY_ALARM_MS;
+    if (!alarming && (DownPressed() || (loud && now - loud < LISTEN_MS)))
+        Mic_StartClip();
     if (s_pcb && now - s_started > 10000)
         tcp_abort(s_pcb);                  // OnError calls Finish()
     if (!ip || s_pcb) return;
