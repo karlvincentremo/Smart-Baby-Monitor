@@ -3,7 +3,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "ml"))
 # Example thresholds: justify and document your own
-TEMP_RANGE, RH_MAX, THRESHOLD, NEED, COOLDOWN = (18, 32), 85, 0.4, 2, 60
+TEMP_RANGE, RH_MAX, THRESHOLD, NEED, COOLDOWN = (18, 33), 85, 0.4, 2, 60
 
 class App:
     def __init__(self, db=":memory:", classify=None):
@@ -12,7 +12,7 @@ class App:
         CREATE TABLE IF NOT EXISTS readings(ts REAL, device TEXT, data TEXT);
         CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, ts REAL, device TEXT, kind TEXT, ack REAL);""")
         self.classify, self.streak, self.lock = classify, {}, threading.Lock()
-        self.moved = {}
+        self.moved, self.bad_temp, self.humid = {}, {}, {}
 
     def alert(self, device, kind):
         last = self.db.execute("SELECT MAX(ts) FROM events WHERE device=? AND kind=?", (device, kind)).fetchone()[0]
@@ -22,8 +22,15 @@ class App:
     def reading(self, device, d):
         t, rh = float(d["temp_c"]), float(d["rh"])
         self.db.execute("INSERT INTO readings VALUES(?,?,?)", (time.time(), device, json.dumps(d)))
-        if not TEMP_RANGE[0] <= t <= TEMP_RANGE[1]: self.alert(device, "temperature")
-        if rh > RH_MAX: self.alert(device, "humidity")
+        # one alert when a limit is crossed; re-arms only after a clear recovery
+        lo, hi = TEMP_RANGE
+        was = self.bad_temp.get(device, False)
+        bad = t < lo or t >= hi
+        if bad and not was: self.alert(device, "temperature")
+        self.bad_temp[device] = bad or (was and not lo + 0.5 <= t <= hi - 0.5)
+        was = self.humid.get(device, False)
+        if rh > RH_MAX and not was: self.alert(device, "humidity")
+        self.humid[device] = rh > RH_MAX or (was and rh > RH_MAX - 3)
         if d.get("moved") and not self.moved.get(device): self.alert(device, "device_moved")
         self.moved[device] = d.get("moved")
 
@@ -43,6 +50,7 @@ class App:
             count, seen = self.streak.get(d, (0, 0))
             out.append({"device": d, **json.loads(j), "age_s": round(time.time() - ts),
                         "stale": time.time() - ts > 15,
+                        "hot": float(json.loads(j)["temp_c"]) >= TEMP_RANGE[1],
                         "cry": count >= NEED and time.time() - seen < 10})
         return out
 

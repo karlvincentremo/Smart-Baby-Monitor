@@ -116,7 +116,8 @@ public class MainActivity extends Activity {
         JSONObject d = s.optJSONObject(0);
         if (d == null) { status.setText("Server OK, no data from the board yet"); return; }
         String state = d.optBoolean("stale") ? "BOARD OFFLINE (stale values)"
-                : d.optBoolean("cry") ? "CRYING" : d.optInt("moved") == 1 ? "MONITOR MOVED" : "NORMAL";
+                : d.optBoolean("cry") ? "CRYING" : d.optBoolean("hot") ? "TOO HOT"
+                : d.optInt("moved") == 1 ? "MONITOR MOVED" : "NORMAL";
         status.setText(state + "\n" + reading(d) + "\nBoard data " + d.optInt("age_s")
                 + " s old. Updated " + lastUpdate);
     }
@@ -199,4 +200,3 @@ public class MainActivity extends Activity {
                 .setNegativeButton("Cancel", null).show();
     }
 }
-
