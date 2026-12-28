@@ -1,4 +1,4 @@
-import os, sys, json, time, sqlite3, pathlib, threading
+import os, sys, json, time, sqlite3, pathlib, threading, wave
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "ml"))
@@ -25,7 +25,7 @@ class App:
         if rh > RH_MAX: self.alert(device, "humidity")
 
     def audio(self, device, pcm):
-        p = self.classify(pcm)  # audio is never saved
+        p = self.classify(pcm)
         count, seen = self.streak.get(device, (0, 0))
         if time.time() - seen > 3: count = 0  # a gap breaks the run
         count = count + 1 if p >= THRESHOLD else 0
@@ -41,6 +41,13 @@ class App:
     def events(self):
         rows = self.db.execute("SELECT id,ts,device,kind,ack FROM events ORDER BY id DESC LIMIT 200")
         return [dict(zip(["id", "ts", "device", "kind", "ack"], r)) for r in rows]
+
+def save_clip(folder, pcm):
+    """Opt-in recording for dataset collection (set BM_SAVE_DIR)."""
+    pathlib.Path(folder).mkdir(parents=True, exist_ok=True)
+    with wave.open(os.path.join(folder, f"{time.time_ns()}.wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+        w.writeframes(pcm)
 
 def make_server(app, token, port=8000, host="0.0.0.0"):
     class H(BaseHTTPRequestHandler):
@@ -61,6 +68,11 @@ def make_server(app, token, port=8000, host="0.0.0.0"):
                 body = self.rfile.read(n)
                 device = self.headers.get("X-Device", "board1")
                 route = (self.command, self.path)
+                save_dir = os.environ.get("BM_SAVE_DIR")
+                if route == ("POST", "/audio") and save_dir and len(body) == 32000:
+                    save_clip(save_dir, body)
+                    if app.classify is None:
+                        return self.reply(200, {"saved": True})
                 if route == ("POST", "/audio") and app.classify is None:
                     return self.reply(503, {"error": "no model loaded"})
                 with app.lock, app.db:

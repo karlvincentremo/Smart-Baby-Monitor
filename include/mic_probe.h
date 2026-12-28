@@ -11,3 +11,10 @@ extern volatile uint32_t g_mic_blocks;     // must keep increasing
 
 void Es8388InitAdc(I2C_HandleTypeDef *i2c); // call from the task that owns I2C2
 void MicTask(void *);
+
+// 1 second of 16 kHz mono audio from the left channel.
+const uint32_t MIC_CLIP_SAMPLES = 16000;
+void Mic_StartClip();
+bool Mic_ClipBusy();           // recording, or waiting to be sent
+const int16_t *Mic_Clip();     // nullptr until the clip is full
+void Mic_ClipDone();

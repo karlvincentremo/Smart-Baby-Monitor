@@ -15,3 +15,4 @@ Thumbs.db
 !.env.example
 platformio.local.ini
 include/wifi_config.h
+server/clips/

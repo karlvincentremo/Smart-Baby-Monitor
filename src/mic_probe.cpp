@@ -15,6 +15,27 @@ static DMA_HandleTypeDef s_tx = {}, s_rx = {};
 static int16_t s_silence[1024];
 static volatile int16_t s_samples[1024]; // interleaved L,R
 
+static int16_t s_clip[MIC_CLIP_SAMPLES];
+static volatile uint32_t s_filled = 0;
+static volatile bool s_busy = false;
+
+void Mic_StartClip() { if (!s_busy) { s_filled = 0; s_busy = true; } }
+bool Mic_ClipBusy() { return s_busy; }
+const int16_t *Mic_Clip() { return s_busy && s_filled == MIC_CLIP_SAMPLES ? s_clip : nullptr; }
+void Mic_ClipDone() { s_busy = false; }
+
+// Copies one half of the DMA buffer (256 stereo frames) into the clip.
+static void Collect(int start)
+{
+    if (!s_busy) return;
+    for (int i = start; i < start + 512 && s_filled < MIC_CLIP_SAMPLES; i += 2) {
+        int32_t v = s_samples[i] * 4;          // fixed gain: the mic is quiet
+        if (v > 32767) v = 32767;
+        if (v < -32768) v = -32768;
+        s_clip[s_filled++] = (int16_t)v;
+    }
+}
+
 void Es8388InitAdc(I2C_HandleTypeDef *i2c)
 {
     static const uint8_t regs[][2] = {
@@ -110,7 +131,8 @@ static uint32_t StartI2S()
 extern "C" void DMA1_Stream5_IRQHandler(void) { HAL_DMA_IRQHandler(&s_tx); }
 extern "C" void DMA1_Stream2_IRQHandler(void)
 {
-    if (__HAL_DMA_GET_FLAG(&s_rx, DMA_FLAG_TCIF2_6)) ++g_mic_blocks;
+    if (__HAL_DMA_GET_FLAG(&s_rx, DMA_FLAG_HTIF2_6)) Collect(0);
+    if (__HAL_DMA_GET_FLAG(&s_rx, DMA_FLAG_TCIF2_6)) { Collect(512); ++g_mic_blocks; }
     HAL_DMA_IRQHandler(&s_rx);
 }
 volatile uint32_t g_probe_pc11 = 9, g_probe_pb4 = 9;
