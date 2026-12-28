@@ -158,6 +158,7 @@ void LcdTask(void *)
 
         if (g_cry_tick && now - g_cry_tick < 10000) Line(148, "CRYING", RED);
         else if (g_aht_sample_valid && t >= 3300)   Line(148, "TOO HOT", RED);
+        else if (g_ap3216c_object_near)             Line(148, "BLOCKED", YELLOW);
         else if (g_device_moved)                    Line(148, "MOVED", YELLOW);
         else                                        Line(148, "NORMAL", GREEN);
 

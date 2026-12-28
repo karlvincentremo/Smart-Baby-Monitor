@@ -1,10 +1,13 @@
 // IP network on top of the RW007 link, and the HTTP upload of readings.
 #include "net.h"
+#include "eventlog.h"
 #include "wifi_config.h"
 #include "aht21_probe.h"
 #include "sensor_probe.h"
 #include "mic_probe.h"
 #include "stm32f4xx_hal.h"
+#include "FreeRTOS.h"
+#include "queue.h"
 #include "lwip/init.h"
 #include "lwip/netif.h"
 #include "lwip/dhcp.h"
@@ -25,6 +28,20 @@ volatile uint32_t g_cry_tick = 0;
 #define LISTEN_MS     6000     // keep recording this long after the last loud sound
 #define CRY_NEED      2        // same as NEED in server.py
 #define CRY_ALARM_MS  10000    // same as the alarm time in main.cpp
+
+struct BoardEvent { uint32_t kind, tick; };
+static QueueHandle_t s_events = nullptr;
+static bool s_is_event = false;
+
+void Net_Init() { if (!s_events) s_events = xQueueCreate(16, sizeof(BoardEvent)); }
+
+void Net_QueueEvent(uint32_t kind)
+{
+    EventLog_Add(kind);
+    Net_Init();
+    const BoardEvent e = {kind, HAL_GetTick()};
+    if (s_events) xQueueSend(s_events, &e, 0);   // if full, the newest is dropped
+}
 
 static char s_reply[320];      // server reply; headers and body can arrive separately
 static uint32_t s_reply_len = 0;
@@ -107,7 +124,7 @@ void Net_FrameSent()
     --s_count;
 }
 
-// ---- HTTP POST /readings and /audio ----
+// ---- HTTP POST /readings, /audio and /event ----
 volatile uint32_t g_clips_sent = 0;
 static struct tcp_pcb *s_pcb = nullptr;
 static uint32_t s_started = 0;
@@ -143,14 +160,23 @@ static void OnError(void *, err_t) { Finish(); }
 static void HandleReply()
 {
     s_reply[s_reply_len] = 0;
+    EventLog_Sync(s_reply);
     unsigned status = 0;
     if (sscanf(s_reply, "HTTP/%*s %u", &status) != 1) return;
     g_http_status = status;
     if (status != 200) return;
+    if (s_is_event) {                      // delivered: remove it from the queue
+        BoardEvent e;
+        xQueueReceive(s_events, &e, 0);
+        return;
+    }
     if (!s_is_audio) { ++g_http_ok; return; }
     ++g_clips_sent;
     const char *c = strstr(s_reply, "\"consecutive\": ");
-    if (c && atoi(c + 15) >= CRY_NEED) g_cry_tick = HAL_GetTick();
+    if (c && atoi(c + 15) >= CRY_NEED) {
+        if (!g_cry_tick || HAL_GetTick() - g_cry_tick >= CRY_ALARM_MS) EventLog_Add(3);
+        g_cry_tick = HAL_GetTick();
+    }
 }
 
 // The server closes the connection after its reply.
@@ -210,6 +236,7 @@ static void Post(const char *path, const char *type, const void *body, uint32_t 
     s_body_len = len;
     s_body_sent = 0;
     s_reply_len = 0;
+    s_is_event = false;
     s_is_audio = audio;
     s_started = HAL_GetTick();
     tcp_recv(s_pcb, OnReply);
@@ -217,6 +244,15 @@ static void Post(const char *path, const char *type, const void *body, uint32_t 
     tcp_err(s_pcb, OnError);
     if (tcp_connect(s_pcb, &server, 8000, OnConnected) != ERR_OK)
         tcp_abort(s_pcb);                  // OnError calls Finish()
+}
+
+static void SendEvent(const BoardEvent &e)
+{
+    static const char *const names[] = {"temperature", "device_moved", "blocked"};
+    const int n = snprintf(s_json, sizeof(s_json), "{\"kind\":\"%s\",\"age_s\":%lu}",
+        names[e.kind], (unsigned long)((HAL_GetTick() - e.tick) / 1000));
+    Post("/event", "application/json", s_json, (uint32_t)n, false);
+    if (s_pcb) s_is_event = true;
 }
 
 static void SendReading()
@@ -271,5 +307,12 @@ void Net_Poll()
     } else if (g_aht_sample_valid && now - last >= 5000) {
         last = now;
         SendReading();
+    } else {
+        static uint32_t tried = 0;
+        BoardEvent e;
+        if (s_events && now - tried >= 2000 && xQueuePeek(s_events, &e, 0) == pdTRUE) {
+            tried = now;
+            SendEvent(e);
+        }
     }
 }
