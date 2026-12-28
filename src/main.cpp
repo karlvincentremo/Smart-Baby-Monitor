@@ -77,14 +77,20 @@ extern "C" void vApplicationMallocFailedHook(void)
 }
 static void ButtonTask(void *)
 {
+    const int32_t LIMIT = 3300;    // 33.00 C
     __HAL_RCC_GPIOC_CLK_ENABLE();
     GPIO_InitTypeDef key = {};
     key.Pin = GPIO_PIN_5;          // UP button
     key.Mode = GPIO_MODE_INPUT;
     key.Pull = GPIO_PULLUP;
     HAL_GPIO_Init(GPIOC, &key);
+    bool muted = false;
     for (;;) {
-        if (HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_5) == GPIO_PIN_RESET)
+        const bool hot = g_aht_sample_count > 0 &&
+                         g_aht_temperature_centi_c >= LIMIT;
+        if (!hot) muted = false;
+        if (HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_5) == GPIO_PIN_RESET) muted = true;
+        if (hot && !muted)
             HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_0);
         vTaskDelay(1);
     }
