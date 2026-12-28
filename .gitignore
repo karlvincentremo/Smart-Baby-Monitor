@@ -14,3 +14,4 @@ Thumbs.db
 .env.*
 !.env.example
 platformio.local.ini
+include/wifi_config.h

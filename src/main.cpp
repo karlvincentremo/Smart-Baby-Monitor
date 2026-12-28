@@ -6,6 +6,7 @@
 #include "sensor_probe.h"
 #include "aht21_probe.h"
 #include "mic_probe.h"
+#include "wifi.h"
 #include <stdio.h>
 
 volatile uint32_t g_led_count = 0;
@@ -120,88 +121,6 @@ static void TelemetryTask(void *)
             (unsigned long)g_ap3216c_als_raw, (unsigned long)g_ap3216c_ps_raw);
         HAL_UART_Transmit(&uart, (uint8_t *)line, n, 100);
     }
-}
-
-volatile uint32_t g_wifi_ready = 0;   // 1 = module ready, 2 = no reply
-volatile uint32_t g_wifi_spi = 0;     // 1 = valid reply, 2 = bad reply
-volatile uint32_t g_wifi_tries = 0;
-volatile uint32_t g_wifi_hal = 9;     // 0 = SPI transfer OK
-volatile uint8_t g_wifi_rx[16] = {};  // last reply from the module
-
-static void WifiTask(void *)
-{
-    __HAL_RCC_GPIOB_CLK_ENABLE();
-    __HAL_RCC_GPIOF_CLK_ENABLE();
-    __HAL_RCC_GPIOG_CLK_ENABLE();
-    GPIO_InitTypeDef g = {};
-    g.Mode = GPIO_MODE_OUTPUT_PP;
-    g.Pin = GPIO_PIN_12 | GPIO_PIN_13;   // flash CS, BOOT0
-    HAL_GPIO_Init(GPIOB, &g);
-    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_12 | GPIO_PIN_13, GPIO_PIN_SET);
-    g.Pin = GPIO_PIN_10;                 // BOOT1 / CS
-    HAL_GPIO_Init(GPIOF, &g);
-    HAL_GPIO_WritePin(GPIOF, GPIO_PIN_10, GPIO_PIN_RESET);
-    g.Pin = GPIO_PIN_15;                 // module reset
-    HAL_GPIO_Init(GPIOG, &g);
-    g.Pin = GPIO_PIN_11;                 // module ready signal
-    g.Mode = GPIO_MODE_INPUT;
-    g.Pull = GPIO_PULLDOWN;
-    HAL_GPIO_Init(GPIOG, &g);
-
-    HAL_GPIO_WritePin(GPIOG, GPIO_PIN_15, GPIO_PIN_RESET);
-    vTaskDelay(pdMS_TO_TICKS(100));
-    HAL_GPIO_WritePin(GPIOG, GPIO_PIN_15, GPIO_PIN_SET);
-
-    g_wifi_ready = 2;
-    for (int i = 0; i < 600; ++i) {      // wait up to about 3 s
-        if (HAL_GPIO_ReadPin(GPIOG, GPIO_PIN_11) == GPIO_PIN_SET) {
-            g_wifi_ready = 1;
-            break;
-        }
-
-        vTaskDelay(pdMS_TO_TICKS(5));
-    }
-    if (g_wifi_ready == 1) {
-        vTaskDelay(pdMS_TO_TICKS(1000));   // give the module time to boot
-        __HAL_RCC_GPIOC_CLK_ENABLE();
-        __HAL_RCC_SPI2_CLK_ENABLE();
-        g.Mode = GPIO_MODE_AF_PP;
-        g.Pull = GPIO_NOPULL;
-        g.Speed = GPIO_SPEED_FREQ_VERY_HIGH;
-        g.Alternate = GPIO_AF5_SPI2;
-        g.Pin = GPIO_PIN_13;                // SCK
-        HAL_GPIO_Init(GPIOB, &g);
-        g.Pin = GPIO_PIN_2 | GPIO_PIN_3;    // MISO, MOSI
-        HAL_GPIO_Init(GPIOC, &g);
-
-        static SPI_HandleTypeDef spi = {};
-        spi.Instance = SPI2;
-        spi.Init.Mode = SPI_MODE_MASTER;
-        spi.Init.NSS = SPI_NSS_SOFT;
-        spi.Init.BaudRatePrescaler = SPI_BAUDRATEPRESCALER_8;
-        HAL_SPI_Init(&spi);
-
-        uint8_t tx[16] = {0x00,0x11,0,0, 0x01,0,0,0,
-                          0x01,0x23,0x45,0x67, 0x89,0xAB,0xCD,0xEF};
-        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_10, GPIO_PIN_SET);
-        vTaskDelay(pdMS_TO_TICKS(10));
-
-        for (int attempt = 1; attempt <= 10 && g_wifi_spi != 1; ++attempt) {
-            uint8_t rx[16] = {};
-            HAL_GPIO_WritePin(GPIOF, GPIO_PIN_10, GPIO_PIN_RESET);
-            vTaskDelay(pdMS_TO_TICKS(3));
-            g_wifi_hal = HAL_SPI_TransmitReceive(&spi, tx, rx, 16, 1000);
-            HAL_GPIO_WritePin(GPIOF, GPIO_PIN_10, GPIO_PIN_SET);
-
-            for (int i = 0; i < 16; ++i) g_wifi_rx[i] = rx[i];
-            const bool ok = (rx[1] >> 4) == 3 && rx[8] == 0xFE && rx[9] == 0xDC &&
-                            rx[10] == 0xBA && rx[11] == 0x98;
-            g_wifi_tries = attempt;
-            g_wifi_spi = ok ? 1 : 2;
-            vTaskDelay(pdMS_TO_TICKS(500));
-        }
-    }
-    vTaskDelete(nullptr);
 }
 
 int main(void)
