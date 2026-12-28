@@ -37,6 +37,24 @@ volatile uint32_t g_imu_configured = 0;
 volatile uint32_t g_imu_sample_valid = 0;
 volatile uint32_t g_imu_sample_count = 0;
 volatile int32_t g_accel_x_raw = 0;
+volatile uint32_t g_device_moved = 0;
+volatile uint32_t g_tilt_reset = 1;   // first good sample becomes the reference
+
+// Compares the gravity direction with the reference; more than about 20 degrees = moved.
+static void CheckTilt(float x, float y, float z)
+{
+    static float rx, ry, rz;
+    if (g_tilt_reset) {
+        rx = x; ry = y; rz = z;
+        g_tilt_reset = 0;
+        g_device_moved = 0;
+        return;
+    }
+    const float dot = x * rx + y * ry + z * rz;
+    const float size = (x * x + y * y + z * z) * (rx * rx + ry * ry + rz * rz);
+    if (size > 0 && (dot < 0 || dot * dot < 0.883f * size))   // cos(20 deg) squared
+        g_device_moved = 1;
+}
 volatile int32_t g_accel_y_raw = 0;
 volatile int32_t g_accel_z_raw = 0;
 volatile int32_t g_gyro_x_raw = 0;
@@ -169,6 +187,7 @@ void SensorProbeTask(void *)
                     g_gyro_z_raw = DecodeSigned16(&raw[12]);
                     ++g_imu_sample_count;
                     g_imu_sample_valid = 1;
+                    CheckTilt((float)g_accel_x_raw, (float)g_accel_y_raw, (float)g_accel_z_raw);
                 }
             }
             g_ap3216c_detected =

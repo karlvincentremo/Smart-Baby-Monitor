@@ -12,6 +12,7 @@ class App:
         CREATE TABLE IF NOT EXISTS readings(ts REAL, device TEXT, data TEXT);
         CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, ts REAL, device TEXT, kind TEXT, ack REAL);""")
         self.classify, self.streak, self.lock = classify, {}, threading.Lock()
+        self.moved = {}
 
     def alert(self, device, kind):
         last = self.db.execute("SELECT MAX(ts) FROM events WHERE device=? AND kind=?", (device, kind)).fetchone()[0]
@@ -23,6 +24,8 @@ class App:
         self.db.execute("INSERT INTO readings VALUES(?,?,?)", (time.time(), device, json.dumps(d)))
         if not TEMP_RANGE[0] <= t <= TEMP_RANGE[1]: self.alert(device, "temperature")
         if rh > RH_MAX: self.alert(device, "humidity")
+        if d.get("moved") and not self.moved.get(device): self.alert(device, "device_moved")
+        self.moved[device] = d.get("moved")
 
     def audio(self, device, pcm):
         p = self.classify(pcm)

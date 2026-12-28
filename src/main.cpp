@@ -98,6 +98,7 @@ static void ButtonTask(void *)
         if (HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_5) == GPIO_PIN_RESET) {
             muted = true;          // temperature alarm
             mute_tick = now;       // cry alarm: silent for 30 s
+            g_tilt_reset = 1;      // accept the current position
         }
         if (mute_tick && now - mute_tick < 30000) g_cry_tick = 0;
         const bool cry = g_cry_tick && now - g_cry_tick < 10000;

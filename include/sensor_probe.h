@@ -42,6 +42,8 @@ extern volatile uint32_t g_imu_sample_count;
 extern volatile int32_t g_accel_x_raw;
 extern volatile int32_t g_accel_y_raw;
 extern volatile int32_t g_accel_z_raw;
+extern volatile uint32_t g_device_moved;  // 1 = monitor tilted since the reference pose
+extern volatile uint32_t g_tilt_reset;    // set to 1 to take the current pose as reference
 extern volatile int32_t g_gyro_x_raw;
 extern volatile int32_t g_gyro_y_raw;
 extern volatile int32_t g_gyro_z_raw;

@@ -223,11 +223,12 @@ static void SendReading()
 {
     const int32_t t = g_aht_temperature_centi_c;
     const int n = snprintf(s_json, sizeof(s_json),
-        "{\"temp_c\":%s%ld.%02ld,\"rh\":%lu.%02lu,\"light_raw\":%lu,\"proximity_raw\":%lu}",
+        "{\"temp_c\":%s%ld.%02ld,\"rh\":%lu.%02lu,\"light_raw\":%lu,\"proximity_raw\":%lu,\"moved\":%lu}",
         t < 0 ? "-" : "", (long)((t < 0 ? -t : t) / 100), (long)((t < 0 ? -t : t) % 100),
         (unsigned long)(g_aht_humidity_centi_pct / 100),
         (unsigned long)(g_aht_humidity_centi_pct % 100),
-        (unsigned long)g_ap3216c_als_raw, (unsigned long)g_ap3216c_ps_raw);
+        (unsigned long)g_ap3216c_als_raw, (unsigned long)g_ap3216c_ps_raw,
+        (unsigned long)g_device_moved);
     Post("/readings", "application/json", s_json, (uint32_t)n, false);
 }
 

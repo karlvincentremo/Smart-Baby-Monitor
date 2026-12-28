@@ -158,6 +158,7 @@ void LcdTask(void *)
 
         if (g_cry_tick && now - g_cry_tick < 10000) Line(148, "CRYING", RED);
         else if (g_aht_sample_valid && t >= 3300)   Line(148, "TOO HOT", RED);
+        else if (g_device_moved)                    Line(148, "MOVED", YELLOW);
         else                                        Line(148, "NORMAL", GREEN);
 
         const bool wifi = g_wifi_join == 1;
