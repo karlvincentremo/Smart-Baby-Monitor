@@ -38,8 +38,17 @@ class App:
 
     def status(self):
         rows = self.db.execute("SELECT device, data, MAX(ts) FROM readings GROUP BY device").fetchall()
-        return [{"device": d, **json.loads(j), "age_s": round(time.time() - ts), "stale": time.time() - ts > 15}
-                for d, j, ts in rows]
+        out = []
+        for d, j, ts in rows:
+            count, seen = self.streak.get(d, (0, 0))
+            out.append({"device": d, **json.loads(j), "age_s": round(time.time() - ts),
+                        "stale": time.time() - ts > 15,
+                        "cry": count >= NEED and time.time() - seen < 10})
+        return out
+
+    def history(self):
+        rows = self.db.execute("SELECT ts, data FROM readings ORDER BY ts DESC LIMIT 100")
+        return [{"ts": ts, **json.loads(j)} for ts, j in rows]
 
     def events(self):
         rows = self.db.execute("SELECT id,ts,device,kind,ack FROM events ORDER BY id DESC LIMIT 200")
@@ -81,6 +90,10 @@ def make_server(app, token, port=8000, host="0.0.0.0"):
                 with app.lock, app.db:
                     if route == ("GET", "/status"): out = app.status()
                     elif route == ("GET", "/events"): out = app.events()
+                    elif route == ("GET", "/history"): out = app.history()
+                    elif route == ("GET", "/settings"):
+                        out = {"temp_min": TEMP_RANGE[0], "temp_max": TEMP_RANGE[1], "rh_max": RH_MAX,
+                               "cry_threshold": THRESHOLD, "cry_windows": NEED, "cooldown_s": COOLDOWN}
                     elif route == ("POST", "/readings"): out = app.reading(device, json.loads(body)) or {"ok": True}
                     elif route == ("POST", "/audio"): out = app.audio(device, body)
                     elif route == ("POST", "/ack"):
