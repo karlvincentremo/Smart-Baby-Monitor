@@ -23,9 +23,9 @@ def load(folder):
 
 root = pathlib.Path(sys.argv[1])
 X, y, _ = load(root / "train")
-model = RandomForestClassifier(n_estimators=100, class_weight="balanced", random_state=0).fit(X, y)
+model = RandomForestClassifier(n_estimators=300, class_weight="balanced", random_state=0).fit(X, y)
 Xt, yt, clips = load(root / "test")
-pred = model.predict_proba(Xt)[:, 1] >= 0.7
+pred = model.predict_proba(Xt)[:, 1] >= 0.4  # keep equal to THRESHOLD in server.py
 print("Per 1 s window\n", confusion_matrix(yt, pred))
 print(classification_report(yt, pred, target_names=["noncry", "cry"], zero_division=0))
 for clip, truth, p in zip(clips, yt, pred):

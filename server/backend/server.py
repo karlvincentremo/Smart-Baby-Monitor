@@ -3,7 +3,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "ml"))
 # Example thresholds: justify and document your own
-TEMP_RANGE, RH_MAX, THRESHOLD, NEED, COOLDOWN = (18, 32), 85, 0.7, 3, 60
+TEMP_RANGE, RH_MAX, THRESHOLD, NEED, COOLDOWN = (18, 32), 85, 0.4, 2, 60
 
 class App:
     def __init__(self, db=":memory:", classify=None):
