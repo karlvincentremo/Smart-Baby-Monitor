@@ -33,20 +33,52 @@ static void LEDTask(void *)
         HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_0);
         vTaskDelay(1);
     }
+    // Onboard LEDs, active low: PF12 red, PF11 blue.
+    GPIO_InitTypeDef led = {};
+    led.Pin = GPIO_PIN_11 | GPIO_PIN_12;
+    led.Mode = GPIO_MODE_OUTPUT_PP;
+    HAL_GPIO_Init(GPIOF, &led);
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
-        HAL_GPIO_TogglePin(GPIOF, GPIO_PIN_12);
+        const uint32_t now = HAL_GetTick();
+        const bool alert = (g_cry_tick && now - g_cry_tick < 10000) ||
+                           (g_aht_sample_count > 0 && g_aht_temperature_centi_c >= 3300);
+        const bool fault = g_wifi_join != 1 || g_aht_sample_count == 0 ||
+                           g_device_moved || g_ap3216c_object_near;
+        bool red = false, blue = false;
+        if (alert)      red = (now / 200) % 2;          // alert: fast red
+        else if (fault) { red = (now / 500) % 2; blue = !red; }  // fault: red/blue
+        else            blue = (now % 2000) < 100;      // normal: short blue blink
+        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_12, red ? GPIO_PIN_RESET : GPIO_PIN_SET);
+        HAL_GPIO_WritePin(GPIOF, GPIO_PIN_11, blue ? GPIO_PIN_RESET : GPIO_PIN_SET);
         ++g_led_count;
-        vTaskDelayUntil(&wake, pdMS_TO_TICKS(500));
+        vTaskDelayUntil(&wake, pdMS_TO_TICKS(100));
     }
 }
 
+extern volatile uint32_t g_sensor_probe_count;
+extern volatile uint32_t g_aht_probe_count;
+
 static void HealthTask(void *)
 {
+    // Restarts the board if the sensor tasks stop for about 8 s or more.
+    static IWDG_HandleTypeDef dog = {};
+    dog.Instance = IWDG;
+    dog.Init.Prescaler = IWDG_PRESCALER_256;
+    dog.Init.Reload = 1000;
+    __HAL_DBGMCU_FREEZE_IWDG();      // do not reset while the debugger is paused
+    HAL_IWDG_Init(&dog);
+
+    uint32_t sensor = 0, aht = 0, sensor_tick = 0, aht_tick = 0;
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
         ++g_health_count;
-        g_last_hal_tick = HAL_GetTick();
+        const uint32_t now = HAL_GetTick();
+        g_last_hal_tick = now;
+        if (g_sensor_probe_count != sensor) { sensor = g_sensor_probe_count; sensor_tick = now; }
+        if (g_aht_probe_count != aht) { aht = g_aht_probe_count; aht_tick = now; }
+        if (now - sensor_tick < 10000 && now - aht_tick < 10000)
+            HAL_IWDG_Refresh(&dog);
         vTaskDelayUntil(&wake, pdMS_TO_TICKS(1000));
     }
 }
@@ -90,10 +122,16 @@ static void ButtonTask(void *)
     HAL_GPIO_Init(GPIOC, &key);
     bool muted = false;
     uint32_t mute_tick = 0;
+    bool was_hot = false, was_moved = false, was_blocked = false;
     for (;;) {
         const bool hot = g_aht_sample_count > 0 &&
                          g_aht_temperature_centi_c >= LIMIT;
         if (!hot) muted = false;
+        const bool moved = g_device_moved, blocked = g_ap3216c_object_near;
+        if (hot && !was_hot) Net_QueueEvent(EV_HOT);
+        if (moved && !was_moved) Net_QueueEvent(EV_MOVED);
+        if (blocked && !was_blocked) Net_QueueEvent(EV_BLOCKED);
+        was_hot = hot; was_moved = moved; was_blocked = blocked;
         const uint32_t now = HAL_GetTick();
         if (HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_5) == GPIO_PIN_RESET) {
             muted = true;          // temperature alarm
@@ -138,6 +176,7 @@ int main(void)
 {
     HAL_Init();
     HAL_NVIC_SetPriorityGrouping(NVIC_PRIORITYGROUP_4);
+    Net_Init();
 
     __HAL_RCC_GPIOF_CLK_ENABLE();
     GPIO_InitTypeDef gpio = {};
