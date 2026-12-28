@@ -21,6 +21,15 @@ static TaskHandle_t g_led_handle = nullptr;
 
 static void LEDTask(void *)
 {
+        __HAL_RCC_GPIOB_CLK_ENABLE();
+    GPIO_InitTypeDef buz = {};
+    buz.Pin = GPIO_PIN_0;
+    buz.Mode = GPIO_MODE_OUTPUT_PP;
+    HAL_GPIO_Init(GPIOB, &buz);
+    for (int i = 0; i < 400; ++i) {   // short beep at startup
+        HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_0);
+        vTaskDelay(1);
+    }
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
         HAL_GPIO_TogglePin(GPIOF, GPIO_PIN_12);
