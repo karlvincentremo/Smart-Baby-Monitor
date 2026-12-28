@@ -5,6 +5,7 @@
 // AP3216C = I2C address 0x1E. An I2C ACK alone is NOT a full sensor test.
 // AHT21/AHT-series is on a separate software I2C bus; not probed here.
 #include "sensor_probe.h"
+#include "mic_probe.h"
 #include "stm32f4xx_hal.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -80,6 +81,8 @@ void SensorProbeTask(void *)
     // Start after FreeRTOS is active and the sensors have had time to power up.
     vTaskDelay(pdMS_TO_TICKS(100));
     g_i2c2_initialized = InitializeI2C2() ? 1u : 0u;
+        if (g_i2c2_initialized) Es8388InitAdc(&s_i2c2);
+    else g_mic_error = 1;
 
     // Wake the IMU from sleep using PWR_MGMT_1 = 0x00.
     // This is intentionally one-time initialization; do not reset it each probe.

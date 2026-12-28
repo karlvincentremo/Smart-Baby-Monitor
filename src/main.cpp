@@ -6,6 +6,7 @@
 #include "task.h"
 #include "sensor_probe.h"
 #include "aht21_probe.h"
+#include "mic_probe.h"
 
 volatile uint32_t g_led_count = 0;
 volatile uint32_t g_health_count = 0;
@@ -102,7 +103,10 @@ int main(void)
         g_boot_error = 8;
         for (;;) {}
     }
-
+    if (xTaskCreate(MicTask, "Mic", 384, nullptr, 1, nullptr) != pdPASS) {
+        g_boot_error = 9;
+        for (;;) {}
+    }
     vTaskStartScheduler();
 
     g_boot_error = 4;  // The scheduler should never return.
