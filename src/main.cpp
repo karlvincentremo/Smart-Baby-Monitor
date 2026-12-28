@@ -8,6 +8,7 @@
 #include "mic_probe.h"
 #include "wifi.h"
 #include "net.h"
+#include "lcd.h"
 #include <stdio.h>
 
 volatile uint32_t g_led_count = 0;
@@ -184,6 +185,10 @@ int main(void)
     }
     if (xTaskCreate(WifiTask, "WiFi", 1024, nullptr, 1, nullptr) != pdPASS) {
         g_boot_error = 12;
+        for (;;) {}
+    }
+    if (xTaskCreate(LcdTask, "LCD", 512, nullptr, 1, nullptr) != pdPASS) {
+        g_boot_error = 13;
         for (;;) {}
     }
     vTaskStartScheduler();
