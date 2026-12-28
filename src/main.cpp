@@ -75,7 +75,20 @@ extern "C" void vApplicationMallocFailedHook(void)
     g_boot_error = 6;
     for (;;) {}
 }
-
+static void ButtonTask(void *)
+{
+    __HAL_RCC_GPIOC_CLK_ENABLE();
+    GPIO_InitTypeDef key = {};
+    key.Pin = GPIO_PIN_5;          // UP button
+    key.Mode = GPIO_MODE_INPUT;
+    key.Pull = GPIO_PULLUP;
+    HAL_GPIO_Init(GPIOC, &key);
+    for (;;) {
+        if (HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_5) == GPIO_PIN_RESET)
+            HAL_GPIO_TogglePin(GPIOB, GPIO_PIN_0);
+        vTaskDelay(1);
+    }
+}
 int main(void)
 {
     HAL_Init();
@@ -114,6 +127,11 @@ int main(void)
     }
     if (xTaskCreate(MicTask, "Mic", 384, nullptr, 1, nullptr) != pdPASS) {
         g_boot_error = 9;
+        for (;;) {}
+    }
+
+        if (xTaskCreate(ButtonTask, "Button", 192, nullptr, 1, nullptr) != pdPASS) {
+        g_boot_error = 10;
         for (;;) {}
     }
     vTaskStartScheduler();
