@@ -28,7 +28,7 @@ Monitor room conditions, identify possible baby crying through audio classificat
 | Classifier evaluation results | Implemented |
 | Watchdog restart | Implemented |
 | RTC timestamps and local event log | Tested (obstruction event) |
-| Encrypted transport (TLS) | Implemented |
+| Encrypted transport (TLS) | Not implemented (plain HTTP with token) |
 
 ## Architecture and data flow
 

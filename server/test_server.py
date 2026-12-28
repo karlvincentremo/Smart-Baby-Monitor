@@ -23,6 +23,11 @@ class Test(unittest.TestCase):
         self.assertTrue(self.call("/ack", json.dumps({"id": events[0]["id"]}).encode())["ok"])
         self.assertFalse(self.call("/status")[0]["stale"])
 
+    def test_queued_event(self):
+        body = json.dumps({"kind": "blocked", "age_s": 120}).encode()
+        self.call("/event", body); self.call("/event", body)   # a retry must not duplicate
+        self.assertEqual([e["kind"] for e in self.call("/events")], ["blocked"])
+
     def test_auth(self):
         with self.assertRaises(urllib.error.HTTPError) as c: self.call("/status", token="no")
         self.assertEqual(c.exception.code, 401)

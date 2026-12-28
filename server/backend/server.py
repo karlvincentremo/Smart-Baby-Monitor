@@ -34,6 +34,17 @@ class App:
         if d.get("moved") and not self.moved.get(device): self.alert(device, "device_moved")
         self.moved[device] = d.get("moved")
 
+    def event(self, device, d):
+        """An event the board queued itself, possibly while the network was down."""
+        kind, ts = d["kind"], time.time() - max(0.0, float(d["age_s"]))
+        if kind not in ("temperature", "device_moved", "blocked"):
+            raise ValueError("unknown kind")
+        same = self.db.execute("SELECT 1 FROM events WHERE device=? AND kind=? AND ABS(ts-?)<?",
+                               (device, kind, ts, COOLDOWN)).fetchone()
+        if not same:
+            self.db.execute("INSERT INTO events(ts,device,kind) VALUES(?,?,?)", (ts, device, kind))
+        return {"ok": True}
+
     def audio(self, device, pcm):
         p = self.classify(pcm)
         count, seen = self.streak.get(device, (0, 0))
@@ -104,6 +115,7 @@ def make_server(app, token, port=8000, host="0.0.0.0"):
                                "cry_threshold": THRESHOLD, "cry_windows": NEED, "cooldown_s": COOLDOWN}
                     elif route == ("POST", "/readings"): out = app.reading(device, json.loads(body)) or {"ok": True}
                     elif route == ("POST", "/audio"): out = app.audio(device, body)
+                    elif route == ("POST", "/event"): out = app.event(device, json.loads(body))
                     elif route == ("POST", "/ack"):
                         cur = app.db.execute("UPDATE events SET ack=? WHERE id=?", (time.time(), int(json.loads(body)["id"])))
                         out = {"ok": cur.rowcount == 1}
