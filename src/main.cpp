@@ -121,6 +121,43 @@ static void TelemetryTask(void *)
         HAL_UART_Transmit(&uart, (uint8_t *)line, n, 100);
     }
 }
+
+volatile uint32_t g_wifi_ready = 0;   // 1 = module ready, 2 = no reply
+
+static void WifiTask(void *)
+{
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+    __HAL_RCC_GPIOF_CLK_ENABLE();
+    __HAL_RCC_GPIOG_CLK_ENABLE();
+    GPIO_InitTypeDef g = {};
+    g.Mode = GPIO_MODE_OUTPUT_PP;
+    g.Pin = GPIO_PIN_12 | GPIO_PIN_13;   // flash CS, BOOT0
+    HAL_GPIO_Init(GPIOB, &g);
+    HAL_GPIO_WritePin(GPIOB, GPIO_PIN_12 | GPIO_PIN_13, GPIO_PIN_SET);
+    g.Pin = GPIO_PIN_10;                 // BOOT1 / CS
+    HAL_GPIO_Init(GPIOF, &g);
+    HAL_GPIO_WritePin(GPIOF, GPIO_PIN_10, GPIO_PIN_RESET);
+    g.Pin = GPIO_PIN_15;                 // module reset
+    HAL_GPIO_Init(GPIOG, &g);
+    g.Pin = GPIO_PIN_11;                 // module ready signal
+    g.Mode = GPIO_MODE_INPUT;
+    g.Pull = GPIO_PULLDOWN;
+    HAL_GPIO_Init(GPIOG, &g);
+
+    HAL_GPIO_WritePin(GPIOG, GPIO_PIN_15, GPIO_PIN_RESET);
+    vTaskDelay(pdMS_TO_TICKS(100));
+    HAL_GPIO_WritePin(GPIOG, GPIO_PIN_15, GPIO_PIN_SET);
+
+    g_wifi_ready = 2;
+    for (int i = 0; i < 600; ++i) {      // wait up to about 3 s
+        if (HAL_GPIO_ReadPin(GPIOG, GPIO_PIN_11) == GPIO_PIN_SET) {
+            g_wifi_ready = 1;
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(5));
+    }
+    vTaskDelete(nullptr);
+}
 int main(void)
 {
     HAL_Init();
@@ -169,6 +206,10 @@ int main(void)
 
         if (xTaskCreate(TelemetryTask, "Telemetry", 384, nullptr, 1, nullptr) != pdPASS) {
         g_boot_error = 11;
+        for (;;) {}
+    }
+        if (xTaskCreate(WifiTask, "WiFi", 192, nullptr, 1, nullptr) != pdPASS) {
+        g_boot_error = 12;
         for (;;) {}
     }
     vTaskStartScheduler();
