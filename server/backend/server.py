@@ -3,7 +3,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "ml"))
 # Example thresholds: justify and document your own
-TEMP_RANGE, RH_MAX, THRESHOLD, NEED, COOLDOWN = (18, 33), 85, 0.4, 2, 60
+TEMP_RANGE, RH_MAX, THRESHOLD, NEED, COOLDOWN = (18, 33), 85, float(os.environ.get("BM_THRESHOLD", "0.4")), 2, 60
 
 class App:
     def __init__(self, db=":memory:", classify=None):
@@ -48,9 +48,10 @@ class App:
     def audio(self, device, pcm):
         p = self.classify(pcm)
         count, seen = self.streak.get(device, (0, 0))
-        if time.time() - seen > 3: count = 0  # a gap breaks the run
+        if time.time() - seen > 20: count = 0  # the board needs about 10 s per clip
         count = count + 1 if p >= THRESHOLD else 0
         self.streak[device] = (count, time.time())
+        print(f"cry score {p:.2f} (needs {THRESHOLD}), in a row {count} (needs {NEED})", flush=True)
         if count >= NEED: self.alert(device, "cry")
         return {"probability": p, "consecutive": count}
 
@@ -62,7 +63,7 @@ class App:
             out.append({"device": d, **json.loads(j), "age_s": round(time.time() - ts),
                         "stale": time.time() - ts > 15,
                         "hot": float(json.loads(j)["temp_c"]) >= TEMP_RANGE[1],
-                        "cry": count >= NEED and time.time() - seen < 10})
+                        "cry": count >= NEED and time.time() - seen < 15})
         return out
 
     def history(self):
